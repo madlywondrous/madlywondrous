@@ -13,9 +13,9 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Canvas & Grid Configuration
 # ---------------------------------------------------------------------------
-WIDTH = 1200
-HEIGHT = 312
-CELL = 6  # Unified dot grid pitch in px (200 x 52 cells)
+WIDTH = 1280
+HEIGHT = 304
+CELL = 8  # Unified dot grid pitch in px (160 x 38 cells)
 COLS = WIDTH // CELL
 ROWS = HEIGHT // CELL
 
@@ -233,7 +233,7 @@ GLYPHS = {
 }
 
 LETTER_GAP = 1
-LINE_GAP = 3
+LINE_GAP = 2
 GLYPH_HEIGHT = 10
 
 
@@ -362,18 +362,18 @@ def contour_intensity(col: int, row: int, cols: int, rows: int, bbox: tuple[int,
     # Smooth rounded-rectangle signed-distance clearance around the text block
     # so dithered rings dissolve gracefully with no hard vertical/horizontal box edge
     bx0, by0, bx1, by1 = bbox
-    half_w = (bx1 - bx0) / 2.0 + 3.0
-    half_h = (by1 - by0) / 2.0 + 2.0
+    half_w = (bx1 - bx0) / 2.0 + 2.0
+    half_h = (by1 - by0) / 2.0 + 1.5
     center_x = (bx0 + bx1) / 2.0
     center_y = (by0 + by1) / 2.0
-    corner_r = 7.0
+    corner_r = 6.0
 
     qx = abs(col - center_x) - (half_w - corner_r)
     qy = abs(row - center_y) - (half_h - corner_r)
     sdf = math.sqrt(max(qx, 0.0) ** 2 + max(qy, 0.0) ** 2) + min(max(qx, qy), 0.0) - corner_r
 
     # Smoothly fade from 0 (inside clearance) to 1 (outside feather zone)
-    text_clearance = smoothstep(0.5, 18.0, sdf)
+    text_clearance = smoothstep(0.5, 14.0, sdf)
 
     return val * text_clearance
 
@@ -423,18 +423,18 @@ def render_svg(theme: str, text_cells: set[tuple[int, int]], bbox: tuple[int, in
             cx_s = f"{cx:g}"
             cy_s = f"{cy:g}"
             if intensity >= 0.72:
-                bg_lg.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="2.45"/>')
+                bg_lg.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="3.25"/>')
             elif intensity >= 0.40:
-                bg_md.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="1.8"/>')
+                bg_md.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="2.4"/>')
             else:
-                bg_sm.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="1.15"/>')
+                bg_sm.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="1.5"/>')
 
     # Foreground dot-matrix typography
     fg_dots: list[str] = []
     for c, r in sorted(text_cells, key=lambda p: (p[1], p[0])):
         cx = c * CELL + CELL / 2
         cy = r * CELL + CELL / 2
-        fg_dots.append(f'<circle cx="{cx:g}" cy="{cy:g}" r="2.55"/>')
+        fg_dots.append(f'<circle cx="{cx:g}" cy="{cy:g}" r="3.45"/>')
 
     svg_parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}" role="img" aria-label="Accept. The abnormal. Make it normal.">',
