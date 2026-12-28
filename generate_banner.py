@@ -14,8 +14,8 @@ from pathlib import Path
 # Canvas & Grid Configuration
 # ---------------------------------------------------------------------------
 WIDTH = 1200
-HEIGHT = 444
-CELL = 6  # Unified dot grid pitch in px (200 x 74 cells)
+HEIGHT = 312
+CELL = 6  # Unified dot grid pitch in px (200 x 52 cells)
 COLS = WIDTH // CELL
 ROWS = HEIGHT // CELL
 
@@ -233,7 +233,7 @@ GLYPHS = {
 }
 
 LETTER_GAP = 1
-LINE_GAP = 4
+LINE_GAP = 3
 GLYPH_HEIGHT = 10
 
 
@@ -363,17 +363,17 @@ def contour_intensity(col: int, row: int, cols: int, rows: int, bbox: tuple[int,
     # so dithered rings dissolve gracefully with no hard vertical/horizontal box edge
     bx0, by0, bx1, by1 = bbox
     half_w = (bx1 - bx0) / 2.0 + 3.0
-    half_h = (by1 - by0) / 2.0 + 3.0
+    half_h = (by1 - by0) / 2.0 + 2.0
     center_x = (bx0 + bx1) / 2.0
     center_y = (by0 + by1) / 2.0
-    corner_r = 8.0
+    corner_r = 7.0
 
     qx = abs(col - center_x) - (half_w - corner_r)
     qy = abs(row - center_y) - (half_h - corner_r)
     sdf = math.sqrt(max(qx, 0.0) ** 2 + max(qy, 0.0) ** 2) + min(max(qx, qy), 0.0) - corner_r
 
     # Smoothly fade from 0 (inside clearance) to 1 (outside feather zone)
-    text_clearance = smoothstep(1.0, 22.0, sdf)
+    text_clearance = smoothstep(0.5, 18.0, sdf)
 
     return val * text_clearance
 
