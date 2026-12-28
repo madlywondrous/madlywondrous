@@ -1,1 +1,5 @@
-# Accept the abnormal and make it normal
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/banner-light.svg" />
+  <img alt="Accept. The abnormal. Make it normal." src="./assets/banner-dark.svg" width="100%" />
+</picture>
