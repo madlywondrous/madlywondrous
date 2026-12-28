@@ -15,9 +15,12 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 WIDTH = 1280
 HEIGHT = 304
-CELL = 8  # Unified dot grid pitch in px (160 x 38 cells)
+CELL = 8  # Background dot grid pitch in px (160 x 38 cells)
 COLS = WIDTH // CELL
 ROWS = HEIGHT // CELL
+
+TEXT_CELL = 9  # Larger foreground dot-matrix pitch so text fills the 304px height
+TEXT_DOT_R = 3.85
 
 LINES = [
     "ACCEPT",
@@ -233,7 +236,7 @@ GLYPHS = {
 }
 
 LETTER_GAP = 1
-LINE_GAP = 2
+LINE_GAP = 1
 GLYPH_HEIGHT = 10
 
 
@@ -254,26 +257,30 @@ def measure_line(text: str) -> int:
     return total
 
 
-def build_text_cells(lines: list[str], cols: int, rows: int) -> tuple[set[tuple[int, int]], tuple[int, int, int, int]]:
-    """Center the stacked dot-matrix lines on the grid and return occupied cells + bounding box."""
+def build_text_dots(lines: list[str]) -> tuple[list[tuple[float, float]], tuple[float, float, float, float]]:
+    """Center the stacked dot-matrix lines in pixel space and return dot centers + pixel bbox."""
     total_h = len(lines) * GLYPH_HEIGHT + (len(lines) - 1) * LINE_GAP
-    start_y = (rows - total_h) // 2
+    total_h_px = total_h * TEXT_CELL
+    start_y_px = (HEIGHT - total_h_px) / 2.0
 
     # Align the whole block left within its centered max width for a crisp editorial stack
     line_widths = [measure_line(line) for line in lines]
     max_w = max(line_widths)
-    block_start_x = (cols - max_w) // 2
+    max_w_px = max_w * TEXT_CELL
+    block_start_x_px = (WIDTH - max_w_px) / 2.0
 
-    cells: set[tuple[int, int]] = set()
+    dots: list[tuple[float, float]] = []
     for li, line in enumerate(lines):
-        cursor_x = block_start_x
-        base_y = start_y + li * (GLYPH_HEIGHT + LINE_GAP)
+        cursor_x = 0
+        base_y = li * (GLYPH_HEIGHT + LINE_GAP)
         for i, ch in enumerate(line):
             glyph = GLYPHS[ch]
             for gy, row_str in enumerate(glyph):
                 for gx, pixel in enumerate(row_str):
                     if pixel == "#":
-                        cells.add((cursor_x + gx, base_y + gy))
+                        cx = block_start_x_px + (cursor_x + gx + 0.5) * TEXT_CELL
+                        cy = start_y_px + (base_y + gy + 0.5) * TEXT_CELL
+                        dots.append((cx, cy))
             cursor_x += len(glyph[0])
             if i < len(line) - 1:
                 next_ch = line[i + 1]
@@ -282,8 +289,9 @@ def build_text_cells(lines: list[str], cols: int, rows: int) -> tuple[set[tuple[
                 else:
                     cursor_x += LETTER_GAP
 
-    bbox = (block_start_x, start_y, block_start_x + max_w, start_y + total_h)
-    return cells, bbox
+    dots.sort(key=lambda p: (p[1], p[0]))
+    bbox_px = (block_start_x_px, start_y_px, block_start_x_px + max_w_px, start_y_px + total_h_px)
+    return dots, bbox_px
 
 
 def smoothstep(edge0: float, edge1: float, x: float) -> float:
@@ -291,7 +299,7 @@ def smoothstep(edge0: float, edge1: float, x: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-def contour_intensity(col: int, row: int, cols: int, rows: int, bbox: tuple[int, int, int, int]) -> float:
+def contour_intensity(col: int, row: int, cols: int, rows: int, bbox_px: tuple[float, float, float, float]) -> float:
     """Compute organic topographic contour wave ring intensity at a grid cell."""
     aspect = WIDTH / HEIGHT  # ~2.70
     nx = (col + 0.5) / cols
@@ -359,26 +367,28 @@ def contour_intensity(col: int, row: int, cols: int, rows: int, bbox: tuple[int,
     core2 = (1.0 - smoothstep(0.0, 0.34, d2)) * 0.28
     val = min(1.0, val + max(core1, core2))
 
-    # Smooth rounded-rectangle signed-distance clearance around the text block
+    # Smooth rounded-rectangle signed-distance clearance around the text block (in px)
     # so dithered rings dissolve gracefully with no hard vertical/horizontal box edge
-    bx0, by0, bx1, by1 = bbox
-    half_w = (bx1 - bx0) / 2.0 + 2.0
-    half_h = (by1 - by0) / 2.0 + 1.5
+    px = (col + 0.5) * CELL
+    py = (row + 0.5) * CELL
+    bx0, by0, bx1, by1 = bbox_px
+    half_w = (bx1 - bx0) / 2.0 + 18.0
+    half_h = (by1 - by0) / 2.0 + 10.0
     center_x = (bx0 + bx1) / 2.0
     center_y = (by0 + by1) / 2.0
-    corner_r = 6.0
+    corner_r = 36.0
 
-    qx = abs(col - center_x) - (half_w - corner_r)
-    qy = abs(row - center_y) - (half_h - corner_r)
+    qx = abs(px - center_x) - (half_w - corner_r)
+    qy = abs(py - center_y) - (half_h - corner_r)
     sdf = math.sqrt(max(qx, 0.0) ** 2 + max(qy, 0.0) ** 2) + min(max(qx, qy), 0.0) - corner_r
 
     # Smoothly fade from 0 (inside clearance) to 1 (outside feather zone)
-    text_clearance = smoothstep(0.5, 14.0, sdf)
+    text_clearance = smoothstep(2.0, 96.0, sdf)
 
     return val * text_clearance
 
 
-def render_svg(theme: str, text_cells: set[tuple[int, int]], bbox: tuple[int, int, int, int]) -> str:
+def render_svg(theme: str, text_dots: list[tuple[float, float]], bbox_px: tuple[float, float, float, float]) -> str:
     if theme == "dark":
         bg = "#050505"
         border = "#262626"
@@ -410,9 +420,7 @@ def render_svg(theme: str, text_cells: set[tuple[int, int]], bbox: tuple[int, in
         cy = r * CELL + CELL / 2
         bayer_row = BAYER_4X4[r % 4]
         for c in range(COLS):
-            if (c, r) in text_cells:
-                continue
-            intensity = contour_intensity(c, r, COLS, ROWS, bbox)
+            intensity = contour_intensity(c, r, COLS, ROWS, bbox_px)
             if intensity < 0.09:
                 continue
             threshold = bayer_row[c % 4]
@@ -430,11 +438,7 @@ def render_svg(theme: str, text_cells: set[tuple[int, int]], bbox: tuple[int, in
                 bg_sm.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="1.5"/>')
 
     # Foreground dot-matrix typography
-    fg_dots: list[str] = []
-    for c, r in sorted(text_cells, key=lambda p: (p[1], p[0])):
-        cx = c * CELL + CELL / 2
-        cy = r * CELL + CELL / 2
-        fg_dots.append(f'<circle cx="{cx:g}" cy="{cy:g}" r="3.45"/>')
+    fg_dots = [f'<circle cx="{cx:g}" cy="{cy:g}" r="{TEXT_DOT_R:g}"/>' for cx, cy in text_dots]
 
     svg_parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}" height="{HEIGHT}" role="img" aria-label="Accept. The abnormal. Make it normal.">',
@@ -462,11 +466,11 @@ def main() -> None:
     out_dir = Path(__file__).resolve().parent / "assets"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    text_cells, bbox = build_text_cells(LINES, COLS, ROWS)
-    print(f"Grid: {COLS}x{ROWS} | Text dots: {len(text_cells)} | Text bbox: {bbox}")
+    text_dots, bbox_px = build_text_dots(LINES)
+    print(f"Grid: {COLS}x{ROWS} | Text dots: {len(text_dots)} | Text bbox (px): {bbox_px}")
 
     for theme in ("dark", "light"):
-        svg = render_svg(theme, text_cells, bbox)
+        svg = render_svg(theme, text_dots, bbox_px)
         out_path = out_dir / f"banner-{theme}.svg"
         out_path.write_text(svg, encoding="utf-8")
         print(f"Wrote {out_path} ({len(svg):,} bytes)")
