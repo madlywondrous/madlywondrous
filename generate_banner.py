@@ -2,9 +2,10 @@
 """Generate dark and light dot-matrix GitHub profile banners.
 
 Design language:
-- Monochrome dot-matrix display typography (10-row bold geometric caps)
-- Organic topographic contour wave rings rendered with 4x4 Bayer ordered dithering
-- Unified square dot grid for both background art and foreground text
+- Left-aligned monochrome dot-matrix display typography (10-row bold geometric caps)
+- Compact card height tightly wrapping the text block
+- Organic topographic contour wave rings rising from bottom-right upward into the
+  right-side vacant space, rendered with 4x4 Bayer ordered dithering
 """
 
 import math
@@ -14,13 +15,13 @@ from pathlib import Path
 # Canvas & Grid Configuration
 # ---------------------------------------------------------------------------
 WIDTH = 1280
-HEIGHT = 304
-CELL = 8  # Background dot grid pitch in px (160 x 38 cells)
+HEIGHT = 288
+CELL = 8  # Unified dot grid pitch in px (160 x 36 cells)
 COLS = WIDTH // CELL
 ROWS = HEIGHT // CELL
 
-TEXT_CELL = 9  # Larger foreground dot-matrix pitch so text fills the 304px height
-TEXT_DOT_R = 3.85
+LEFT_PAD_COLS = 5  # 40px left margin
+TEXT_DOT_R = 3.45
 
 LINES = [
     "ACCEPT",
@@ -257,29 +258,26 @@ def measure_line(text: str) -> int:
     return total
 
 
-def build_text_dots(lines: list[str]) -> tuple[list[tuple[float, float]], tuple[float, float, float, float]]:
-    """Center the stacked dot-matrix lines in pixel space and return dot centers + pixel bbox."""
+def build_text_dots(
+    lines: list[str],
+) -> tuple[list[tuple[float, float]], list[tuple[float, float, float, float]]]:
+    """Left-align the stacked dot-matrix lines on the unified grid and return dots + per-line bboxes."""
     total_h = len(lines) * GLYPH_HEIGHT + (len(lines) - 1) * LINE_GAP
-    total_h_px = total_h * TEXT_CELL
-    start_y_px = (HEIGHT - total_h_px) / 2.0
-
-    # Align the whole block left within its centered max width for a crisp editorial stack
-    line_widths = [measure_line(line) for line in lines]
-    max_w = max(line_widths)
-    max_w_px = max_w * TEXT_CELL
-    block_start_x_px = (WIDTH - max_w_px) / 2.0
+    start_row = (ROWS - total_h) // 2
+    start_x_px = LEFT_PAD_COLS * CELL
 
     dots: list[tuple[float, float]] = []
+    line_bboxes: list[tuple[float, float, float, float]] = []
     for li, line in enumerate(lines):
         cursor_x = 0
-        base_y = li * (GLYPH_HEIGHT + LINE_GAP)
+        base_row = start_row + li * (GLYPH_HEIGHT + LINE_GAP)
         for i, ch in enumerate(line):
             glyph = GLYPHS[ch]
             for gy, row_str in enumerate(glyph):
                 for gx, pixel in enumerate(row_str):
                     if pixel == "#":
-                        cx = block_start_x_px + (cursor_x + gx + 0.5) * TEXT_CELL
-                        cy = start_y_px + (base_y + gy + 0.5) * TEXT_CELL
+                        cx = start_x_px + (cursor_x + gx + 0.5) * CELL
+                        cy = (base_row + gy + 0.5) * CELL
                         dots.append((cx, cy))
             cursor_x += len(glyph[0])
             if i < len(line) - 1:
@@ -288,10 +286,15 @@ def build_text_dots(lines: list[str]) -> tuple[list[tuple[float, float]], tuple[
                     cursor_x += 1
                 else:
                     cursor_x += LETTER_GAP
+        line_bboxes.append((
+            float(start_x_px),
+            float(base_row * CELL),
+            float(start_x_px + cursor_x * CELL),
+            float((base_row + GLYPH_HEIGHT) * CELL),
+        ))
 
     dots.sort(key=lambda p: (p[1], p[0]))
-    bbox_px = (block_start_x_px, start_y_px, block_start_x_px + max_w_px, start_y_px + total_h_px)
-    return dots, bbox_px
+    return dots, line_bboxes
 
 
 def smoothstep(edge0: float, edge1: float, x: float) -> float:
@@ -299,96 +302,75 @@ def smoothstep(edge0: float, edge1: float, x: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-def contour_intensity(col: int, row: int, cols: int, rows: int, bbox_px: tuple[float, float, float, float]) -> float:
-    """Compute organic topographic contour wave ring intensity at a grid cell."""
-    aspect = WIDTH / HEIGHT  # ~2.70
+def contour_intensity(
+    col: int,
+    row: int,
+    cols: int,
+    rows: int,
+    line_bboxes: list[tuple[float, float, float, float]],
+) -> float:
+    """Organic topographic contour rings rising from bottom-right upward into the right-side space."""
+    aspect = WIDTH / HEIGHT  # 4.44
     nx = (col + 0.5) / cols
     ny = (row + 0.5) / rows
 
-    # Organic domain warp so concentric rings undulate like topographic terrain
+    # Organic domain warp so contour bands undulate like elevation lines
     wx = (
-        0.055 * math.sin(nx * 6.2 + ny * 3.8 + 0.4)
-        + 0.025 * math.cos(nx * 11.4 - ny * 7.2 + 1.1)
+        0.045 * math.sin(nx * 6.5 + ny * 4.0 + 0.5)
+        + 0.020 * math.cos(nx * 12.2 - ny * 7.6 + 1.1)
     )
     wy = (
-        0.065 * math.cos(nx * 5.1 - ny * 4.9 - 0.3)
-        + 0.030 * math.sin(nx * 9.8 + ny * 8.6 + 2.0)
+        0.065 * math.cos(nx * 5.2 - ny * 4.4 - 0.3)
+        + 0.026 * math.sin(nx * 9.8 + ny * 8.2 + 1.8)
     )
 
-    # Focal point 1: top-left topographic peak
-    dx1 = (nx - 0.03 + wx) * aspect
-    dy1 = (ny - 0.12 + wy) * 1.18
+    # Single cohesive topographic mound anchored at bottom-right, radiating smoothly
+    # upward and leftward across the entire right-side vacant space (no seam/kink)
+    dx1 = (nx - 1.02 + wx) * aspect * 0.52
+    dy1 = (ny - 1.10 + wy) * 1.02
     d1 = math.sqrt(dx1 * dx1 + dy1 * dy1)
 
-    # Focal point 2: bottom-right topographic peak
-    dx2 = (nx - 0.97 + wx * 0.9) * aspect
-    dy2 = (ny - 0.92 + wy * 0.9) * 1.15
-    d2 = math.sqrt(dx2 * dx2 + dy2 * dy2)
+    # Soft harmonic modulation of ring spacing for a natural contour-map rhythm
+    ring_phase = d1 * 28.0 + 1.1 * math.sin(dx1 * 3.8 - dy1 * 3.2)
+    wave = 0.5 + 0.5 * math.cos(ring_phase)
+    r1 = (wave ** 1.85) * (1.0 - smoothstep(0.35, 2.25, d1))
 
-    # Subtle secondary ripple near top-right & bottom-left corners
-    dx3 = (nx - 0.94 - wx * 0.6) * aspect
-    dy3 = (ny + 0.08 + wy * 0.6) * 1.1
-    d3 = math.sqrt(dx3 * dx3 + dy3 * dy3)
+    # Richer solid/dense core near the bottom-right origin
+    core = (1.0 - smoothstep(0.0, 0.58, d1)) * 0.42
+    val = min(1.0, r1 + core)
 
-    dx4 = (nx - 0.08 - wx * 0.6) * aspect
-    dy4 = (ny - 1.10 + wy * 0.6) * 1.1
-    d4 = math.sqrt(dx4 * dx4 + dy4 * dy4)
+    # Subtle diagonal sweep into the extra vacant space next to the shorter top lines
+    # ("ACCEPT" ends at x=0.31, "THE ABNORMAL." at x=0.61, "MAKE IT NORMAL." at x=0.67)
+    start_x = 0.24 + 0.22 * ny
+    right_fade = smoothstep(start_x, start_x + 0.36, nx)
+    val *= right_fade
 
-    # Ring ridge functions (crisp repeating contour bands with quiet valleys)
-    def rings(dist: float, freq: float, max_dist: float, power: float = 2.6) -> float:
-        if dist >= max_dist:
-            return 0.0
-        wave = 0.5 + 0.5 * math.cos(dist * freq)
-        # Sharpen ridges like contour lines while keeping soft halftone shoulders
-        ridge = wave ** power
-        # Envelope fades cleanly as distance moves away from focal point
-        falloff = (1.0 - smoothstep(max_dist * 0.18, max_dist, dist))
-        return ridge * falloff
-
-    r1 = rings(d1, freq=30.0, max_dist=1.42, power=2.3)
-    r2 = rings(d2, freq=30.0, max_dist=1.42, power=2.3)
-    r3 = rings(d3, freq=26.0, max_dist=0.72, power=3.0) * 0.55
-    r4 = rings(d4, freq=26.0, max_dist=0.72, power=3.0) * 0.55
-
-    # Combine peaks with a smooth-max (soft union) so intersecting rings stay organic
-    k = 10.0
-    m = max(r1, r2, r3, r4)
-    val = m + (1.0 / k) * math.log(
-        math.exp(k * (r1 - m))
-        + math.exp(k * (r2 - m))
-        + math.exp(k * (r3 - m))
-        + math.exp(k * (r4 - m))
-    )
-    # Clamp slight soft-max boost back to [0, 1]
-    val = max(0.0, min(1.0, val - 0.08))
-
-    # Extra crisp core density near the two primary corners
-    core1 = (1.0 - smoothstep(0.0, 0.34, d1)) * 0.28
-    core2 = (1.0 - smoothstep(0.0, 0.34, d2)) * 0.28
-    val = min(1.0, val + max(core1, core2))
-
-    # Smooth rounded-rectangle signed-distance clearance around the text block (in px)
-    # so dithered rings dissolve gracefully with no hard vertical/horizontal box edge
+    # Per-line rounded-rectangle SDF clearance so the art tucks naturally into the
+    # vacant space beside shorter lines without ever crowding letters
     px = (col + 0.5) * CELL
     py = (row + 0.5) * CELL
-    bx0, by0, bx1, by1 = bbox_px
-    half_w = (bx1 - bx0) / 2.0 + 18.0
-    half_h = (by1 - by0) / 2.0 + 10.0
-    center_x = (bx0 + bx1) / 2.0
-    center_y = (by0 + by1) / 2.0
-    corner_r = 36.0
+    min_sdf = 1e9
+    for bx0, by0, bx1, by1 in line_bboxes:
+        half_w = (bx1 - bx0) / 2.0 + 22.0
+        half_h = (by1 - by0) / 2.0 + 12.0
+        cx = (bx0 + bx1) / 2.0
+        cy = (by0 + by1) / 2.0
+        corner_r = 20.0
+        qx = abs(px - cx) - (half_w - corner_r)
+        qy = abs(py - cy) - (half_h - corner_r)
+        sdf = math.sqrt(max(qx, 0.0) ** 2 + max(qy, 0.0) ** 2) + min(max(qx, qy), 0.0) - corner_r
+        if sdf < min_sdf:
+            min_sdf = sdf
 
-    qx = abs(px - center_x) - (half_w - corner_r)
-    qy = abs(py - center_y) - (half_h - corner_r)
-    sdf = math.sqrt(max(qx, 0.0) ** 2 + max(qy, 0.0) ** 2) + min(max(qx, qy), 0.0) - corner_r
-
-    # Smoothly fade from 0 (inside clearance) to 1 (outside feather zone)
-    text_clearance = smoothstep(2.0, 96.0, sdf)
-
+    text_clearance = smoothstep(2.0, 84.0, min_sdf)
     return val * text_clearance
 
 
-def render_svg(theme: str, text_dots: list[tuple[float, float]], bbox_px: tuple[float, float, float, float]) -> str:
+def render_svg(
+    theme: str,
+    text_dots: list[tuple[float, float]],
+    line_bboxes: list[tuple[float, float, float, float]],
+) -> str:
     if theme == "dark":
         bg = "#050505"
         border = "#262626"
@@ -420,19 +402,19 @@ def render_svg(theme: str, text_dots: list[tuple[float, float]], bbox_px: tuple[
         cy = r * CELL + CELL / 2
         bayer_row = BAYER_4X4[r % 4]
         for c in range(COLS):
-            intensity = contour_intensity(c, r, COLS, ROWS, bbox_px)
-            if intensity < 0.09:
+            intensity = contour_intensity(c, r, COLS, ROWS, line_bboxes)
+            if intensity < 0.08:
                 continue
             threshold = bayer_row[c % 4]
-            if intensity <= threshold * 0.92:
+            if intensity <= threshold * 0.90:
                 continue
 
             cx = c * CELL + CELL / 2
             cx_s = f"{cx:g}"
             cy_s = f"{cy:g}"
-            if intensity >= 0.72:
+            if intensity >= 0.68:
                 bg_lg.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="3.25"/>')
-            elif intensity >= 0.40:
+            elif intensity >= 0.38:
                 bg_md.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="2.4"/>')
             else:
                 bg_sm.append(f'<circle cx="{cx_s}" cy="{cy_s}" r="1.5"/>')
@@ -466,11 +448,11 @@ def main() -> None:
     out_dir = Path(__file__).resolve().parent / "assets"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    text_dots, bbox_px = build_text_dots(LINES)
-    print(f"Grid: {COLS}x{ROWS} | Text dots: {len(text_dots)} | Text bbox (px): {bbox_px}")
+    text_dots, line_bboxes = build_text_dots(LINES)
+    print(f"Grid: {COLS}x{ROWS} | Text dots: {len(text_dots)} | Line bboxes: {line_bboxes}")
 
     for theme in ("dark", "light"):
-        svg = render_svg(theme, text_dots, bbox_px)
+        svg = render_svg(theme, text_dots, line_bboxes)
         out_path = out_dir / f"banner-{theme}.svg"
         out_path.write_text(svg, encoding="utf-8")
         print(f"Wrote {out_path} ({len(svg):,} bytes)")
